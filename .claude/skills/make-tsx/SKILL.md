@@ -66,7 +66,8 @@ and why in `videos/<project>/work/v2-update-plan.md` so the next pass inherits t
 
 - Register shots: `node remotion/scripts/gen-registry.mjs` (auto-runs discovery; needed after adding a file).
 - Render: `node remotion/scripts/render-all.mjs [--still] [--scale=1|2] <ShotIds...>`.
-- Bake: `python tools/bake.py [timeline.json] [--end S] [--keep]`.
+  Unchanged shots are skipped (it fingerprints the shot, its local imports, brand/fonts/lib and media/); pass `--force` after changing anything else a shot depends on. Run `npm run gen` first so the manifest carries each shot's file path.
+- Bake: `python tools/bake.py [timeline.json] [--end S] [--keep] [--reencode]` — one encode per segment (GPU when available), segments built in parallel, stream-copied together. `--reencode` (or `preview.vcodec_out`) restores the old second encode.
 - Scratch renders/frames go in the scratchpad, not the project.
 
 Done = the changed beats render, you have **looked at** stills/frames at each cue, the preview is re-baked, and composited frames are spot-checked. Update the plan/timeline and any relevant memory when the pass is complete.
