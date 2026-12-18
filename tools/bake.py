@@ -22,18 +22,28 @@ bakes a flat preview:
   - everywhere else the master video passes through.
 
 Method: split [0, end] into atomic segments at every shot boundary, render each
-segment to an identically-encoded clip, concat them, then mux master audio 0..end.
-Frame-accurate: per-segment frame counts come from rounded cumulative boundaries so
-the total matches the audio exactly (no cumulative drift).
+segment to an identically-encoded clip (in parallel), concat them, then mux master
+audio 0..end. Frame-accurate: per-segment frame counts come from rounded cumulative
+boundaries so the total matches the audio exactly (no cumulative drift).
+
+Encoding: by default each segment is encoded ONCE at delivery quality (NVENC when
+tools/encoders.py finds a working NVIDIA GPU, else libx264) and the concat stream-copies
+them — no second generation of compression. Setting preview.vcodec_out in the timeline,
+or passing --reencode, restores the old segment-then-re-encode path.
+Parallelism: BAKE_JOBS=<n> overrides the number of segments encoded at once.
 
 Usage:
-  python tools/bake.py [video-1/work/timeline.json] [--end SECONDS] [--keep]
+  python tools/bake.py [video-1/work/timeline.json] [--end SECONDS] [--keep] [--reencode]
 """
 import json
 import os
 import subprocess
 import sys
 import shutil
+from concurrent.futures import ThreadPoolExecutor
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from encoders import use_nvenc  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -56,7 +66,8 @@ def run(cmd):
 def main():
     args = sys.argv[1:]
     keep = "--keep" in args
-    args = [a for a in args if a != "--keep"]
+    force_reencode = "--reencode" in args
+    args = [a for a in args if a not in ("--keep", "--reencode")]
     end_override = None
     if "--end" in args:
         i = args.index("--end")
@@ -74,11 +85,23 @@ def main():
     W, H, FPS = int(pv["width"]), int(pv["height"]), int(pv["fps"])
     out_path = proj(pv["out"])                                      # project data -> CWD
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    # Encoder is overridable from the timeline's preview block. The 1080p30 defaults below are
-    # what every preview bake has always used; a 4K60 bake needs the GPU (libx264 at 4K60 is
-    # hours per pass, and bake encodes twice: once per segment, once on the concat).
-    VSEG = pv.get("vcodec_seg") or ["-c:v", "libx264", "-crf", "18"]
-    VOUT = pv.get("vcodec_out") or ["-c:v", "libx264", "-crf", "20", "-preset", "medium"]
+    # Encoder is overridable from the timeline's preview block (vcodec_seg / vcodec_out); a 4K60
+    # bake wants the GPU (libx264 at 4K60 is hours per pass).
+    # Default: encode each segment once at delivery quality, then stream-copy the concat.
+    # An explicit vcodec_out (or --reencode) keeps the old two-pass behaviour.
+    nvenc = use_nvenc()
+    REENCODE = force_reencode or bool(pv.get("vcodec_out"))
+    if REENCODE:
+        VSEG = pv.get("vcodec_seg") or ["-c:v", "libx264", "-crf", "18"]
+        VOUT = pv.get("vcodec_out") or ["-c:v", "libx264", "-crf", "20", "-preset", "medium"]
+    else:
+        VSEG = pv.get("vcodec_seg") or (
+            ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0"] if nvenc
+            else ["-c:v", "libx264", "-crf", "20", "-preset", "medium"])
+        VOUT = ["-c:v", "copy"]
+    # libx264 already threads well, so a few segments at once is enough to fill the gaps
+    # (seeks, short segments, ProRes decode). Consumer NVIDIA cards cap concurrent sessions.
+    JOBS = int(os.environ.get("BAKE_JOBS") or (3 if nvenc else max(1, min(4, (os.cpu_count() or 2) // 2))))
     WITH_AUDIO = bool(pv.get("audio", True))
 
     # resolve each shot to its rendered file (cutaway/insert->.mp4, overlay/split->.mov)
@@ -132,6 +155,7 @@ def main():
     os.makedirs(scratch)
 
     seg_files = []
+    jobs = []  # ffmpeg commands, one per entry in seg_files (same order)
     total_ins = sum(i["dur"] for i in inserts)
     print(f"master={os.path.relpath(master, ROOT)}  end={END}s (+{total_ins:.2f}s inserts)  {W}x{H}@{FPS}")
     print("segments:")
@@ -140,7 +164,7 @@ def main():
         n_ins = round(ins["dur"] * FPS)
         seg = os.path.join(scratch, f"ins_{ins['id']}.mp4")
         print(f"  [INSERT @{ins['at']:6.2f}] {n_ins:4d}f  insert:{ins['id']} ({ins['dur']:.2f}s, own audio)")
-        run(["ffmpeg", "-y", "-i", ins["file"],
+        jobs.append(["ffmpeg", "-y", "-i", ins["file"],
              "-vf", f"scale={W}:{H}:force_original_aspect_ratio=disable,fps={FPS},tpad=stop_mode=clone:stop_duration=1,format=yuv420p",
              "-frames:v", str(n_ins), "-an", *VSEG, "-pix_fmt", "yuv420p", seg])
         seg_files.append(seg)
@@ -211,8 +235,16 @@ def main():
                    *VSEG, "-pix_fmt", "yuv420p", seg]
 
         print(f"  [{a:6.2f}-{b:6.2f}] {n:4d}f  {kind}")
-        run(cmd)
+        jobs.append(cmd)
         seg_files.append(seg)
+
+    # encode every segment; order in seg_files is fixed above, so completion order doesn't matter
+    enc = "NVENC" if any("h264_nvenc" in c for c in jobs) else "CPU"
+    print(f"encoding {len(jobs)} segment(s), {JOBS} at a time ({enc}, "
+          f"{'re-encode on concat' if REENCODE else 'single pass, stream-copy concat'})")
+    with ThreadPoolExecutor(max_workers=JOBS) as pool:
+        for _ in pool.map(run, jobs):
+            pass
 
     # concat (re-encode) + mux audio. Without inserts the audio is master 0..END;
     # with inserts it is master[0..t1] + insert1 audio + master[t1..t2] + ... so
@@ -246,7 +278,10 @@ def main():
         cmd += ["-i", master, "-map", "0:v:0", "-map", "1:a:0"]
     else:
         cmd += ["-map", "0:v:0", "-an"]
-    cmd += [*VOUT, "-pix_fmt", "yuv420p", "-r", str(FPS)]
+    if REENCODE:
+        cmd += [*VOUT, "-pix_fmt", "yuv420p", "-r", str(FPS)]
+    else:
+        cmd += VOUT
     if WITH_AUDIO:
         cmd += ["-c:a", "aac", "-b:a", "192k"]
     cmd += ["-t", f"{TOTAL:.4f}", "-movflags", "+faststart", out_path]
