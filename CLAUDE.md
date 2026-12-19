@@ -14,6 +14,7 @@ your cut. No screen recording, no video editor. The right skill is picked from t
 | add SFX / sound-design a beat | `/suggest-sfx` | `videos/<project>/work/sfx-plan.json` + an audition mix |
 | package a video / titles + thumbnails | `/packaging` | `videos/<project>/packaging/` (1 title × 3 thumbnail bets + rendered thumbs) |
 | make / iterate thumbnails only | `/thumbnail` | rendered + verified frames in `videos/<project>/packaging/thumbs/` (asks which style elements you want) |
+| mind map the process a video teaches (hand-drawn style) | `/sketch-mindmap` | a 4000×2800 PNG from `tools/mindmap/maps/<name>.js`, spacing-checked |
 | upload it | `tools/yt_upload.py` | a private draft on YouTube |
 | track it / put it in Notion | `tools/notion_sync.py` | the video's row in the Notion content tracker |
 

@@ -1,0 +1,7 @@
+{
+  "name": "sketch-mindmap",
+  "private": true,
+  "description": "Hand-drawn style mind maps (see .claude/skills/sketch-mindmap). Uses the Chrome or Edge already installed.",
+  "scripts": { "example": "node render.js maps/3-week-window.js 3-week-window.png" },
+  "dependencies": { "playwright-core": "^1.50.0" }
+}

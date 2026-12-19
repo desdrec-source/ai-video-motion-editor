@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: Hand; src: url(fonts/PatrickHand.ttf); }
+@font-face { font-family: Marker; src: url(fonts/PermanentMarker.ttf); }
+html,body { margin:0; background:#fff; }
+svg { display:block; }
+.leaf { font-family: Hand; font-size: 34px; fill:#1a1a1a; text-transform: uppercase; letter-spacing: 1px; }
+.leaf { paint-order: stroke; stroke:#1a1a1a; stroke-width:0.6px; }
+.blabel { font-family: Hand; font-size: 44px; fill:#1a1a1a; letter-spacing: 2px; stroke:#1a1a1a; stroke-width:1px; }
+.small { font-family: Hand; font-size: 28px; fill:#1a1a1a; }
+</style></head>
+<body>
+<svg id="m" xmlns="http://www.w3.org/2000/svg" width="2000" height="1400" viewBox="0 0 2000 1400">
+  <defs>
+    <filter id="wob" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="7"/>
+      <feDisplacementMap in="SourceGraphic" scale="5"/>
+    </filter>
+    <filter id="wob2" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="3"/>
+      <feDisplacementMap in="SourceGraphic" scale="3"/>
+    </filter>
+  </defs>
+  <g id="branches" filter="url(#wob)"></g>
+  <g id="labels"></g>
+  <g id="icons" filter="url(#wob2)"></g>
+  <g id="leaves"></g>
+  <g id="center"></g>
+</svg>
+<script>
+// Sketch mind map engine. Draw a map by writing a layout file in maps/ and opening
+// engine.html?map=maps/<name>.js (shot.js does this). See .claude/skills/sketch-mindmap/SKILL.md.
+const NS = "http://www.w3.org/2000/svg", INK = "#1a1a1a";
+const $ = (id) => document.getElementById(id);
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  (parent || $("icons")).appendChild(e); return e;
+}
+// ---------- tapered curved branches ----------
+function bez(p, t) { const u = 1 - t;
+  return [u*u*u*p[0][0] + 3*u*u*t*p[1][0] + 3*u*t*t*p[2][0] + t*t*t*p[3][0],
+          u*u*u*p[0][1] + 3*u*u*t*p[1][1] + 3*u*t*t*p[2][1] + t*t*t*p[3][1]]; }
+function branch(p, w0, w1, color) {
+  const N = 48, L = [], R = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, a = bez(p, Math.max(0, t - .01)), b = bez(p, Math.min(1, t + .01)), c = bez(p, t);
+    let dx = b[0] - a[0], dy = b[1] - a[1]; const len = Math.hypot(dx, dy); dx /= len; dy /= len;
+    const w = (w0 + (w1 - w0) * Math.pow(t, 0.8)) / 2;
+    L.push([c[0] - dy * w, c[1] + dx * w]); R.push([c[0] + dy * w, c[1] - dx * w]);
+  }
+  const d = "M" + L.map(q => q.join(",")).join(" L") + " L" + R.reverse().map(q => q.join(",")).join(" L") + "Z";
+  el("path", { d, fill: color, stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }, $("branches"));
+  el("circle", { cx: p[3][0], cy: p[3][1], r: w1 / 2, fill: color }, $("branches"));
+}
+let LID = 0;
+function label(p, text, w, side = -1, size) {
+  // text along the branch, always read left-to-right
+  let q = p; if (p[3][0] < p[0][0]) q = [p[3], p[2], p[1], p[0]];
+  const id = "lp" + (LID++);
+  el("path", { id, d: `M${q[0]} C${q[1]} ${q[2]} ${q[3]}`, fill: "none" }, $("labels"));
+  const t = el("text", { class: "blabel", dy: side * (w / 2 + 10) + (side > 0 ? 30 : 0) }, $("labels"));
+  if (size) t.setAttribute("font-size", size);
+  el("textPath", { href: "#" + id, startOffset: "50%", "text-anchor": "middle" }, t, text);
+}
+function leaf(x, y, lines, anchor = "middle", size) {
+  const t = el("text", { class: "leaf", x, y, "text-anchor": anchor }, $("leaves"));
+  if (size) t.setAttribute("font-size", size);
+  lines.forEach((ln, i) => el("tspan", { x, dy: i ? (size || 34) * 1.08 : 0 }, t, ln));
+}
+// ---------- doodles ----------
+function tick(x, y, s = 1) {
+  const d = `M${x - 28 * s},${y} L${x - 8 * s},${y + 24 * s} L${x + 34 * s},${y - 30 * s}`;
+  el("path", { d, fill: "none", stroke: INK, "stroke-width": 20 * s, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  el("path", { d, fill: "none", stroke: "#3DB54A", "stroke-width": 12 * s, "stroke-linecap": "round", "stroke-linejoin": "round" });
+}
+function cross(x, y, s = 1) {
+  for (const [c, w] of [[INK, 16 * s], ["#E53935", 9 * s]]) {
+    el("path", { d: `M${x - 26 * s},${y - 26 * s} L${x + 26 * s},${y + 26 * s} M${x + 26 * s},${y - 26 * s} L${x - 26 * s},${y + 26 * s}`,
+      stroke: c, "stroke-width": w, "stroke-linecap": "round" });
+  }
+}
+function smiley(x, y, r = 34, fill = "#FFE45C", mood = 1) {
+  el("circle", { cx: x, cy: y, r, fill, stroke: INK, "stroke-width": 5 });
+  el("circle", { cx: x - r * .32, cy: y - r * .22, r: r * .1, fill: INK });
+  el("circle", { cx: x + r * .32, cy: y - r * .22, r: r * .1, fill: INK });
+  const yy = y + r * .25, k = mood * r * .35;
+  el("path", { d: `M${x - r * .45},${yy} Q${x},${yy + k} ${x + r * .45},${yy}`, fill: "none", stroke: INK, "stroke-width": 5, "stroke-linecap": "round" });
+}
+function stopwatch(x, y, r = 62) {
+  el("rect", { x: x - 12, y: y - r - 26, width: 24, height: 22, rx: 4, fill: "#ccc", stroke: INK, "stroke-width": 5 });
+  el("circle", { cx: x, cy: y, r, fill: "#fff", stroke: INK, "stroke-width": 6 });
+  el("path", { d: `M${x},${y} L${x},${y - r * .72} M${x},${y} L${x + r * .5},${y + r * .2}`, stroke: "#E53935", "stroke-width": 6, "stroke-linecap": "round" });
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6;
+    el("line", { x1: x + Math.cos(a) * r * .82, y1: y + Math.sin(a) * r * .82, x2: x + Math.cos(a) * r * .95, y2: y + Math.sin(a) * r * .95, stroke: INK, "stroke-width": 4 }); }
+  el("circle", { cx: x, cy: y, r: 6, fill: INK });
+}
+function cloud(x, y, w, h, lines, size = 30, tail = "left") {
+  const bumps = [[-.38, -.15, .3], [-.12, -.35, .32], [.18, -.33, .3], [.4, -.08, .3], [.22, .25, .3], [-.12, .28, .3], [-.4, .17, .26]];
+  for (const [bx, by, br] of bumps) el("ellipse", { cx: x + bx * w, cy: y + by * h, rx: br * w, ry: br * h * 1.25, fill: "#fff", stroke: INK, "stroke-width": 5 });
+  for (const [bx, by, br] of bumps) el("ellipse", { cx: x + bx * w, cy: y + by * h, rx: br * w - 4, ry: br * h * 1.25 - 4, fill: "#fff" });
+  el("ellipse", { cx: x, cy: y, rx: w * .4, ry: h * .35, fill: "#fff" });
+  const sx = tail === "left" ? -1 : 1;
+  el("circle", { cx: x + sx * w * .55, cy: y + h * .6, r: 10, fill: "#fff", stroke: INK, "stroke-width": 4 });
+  el("circle", { cx: x + sx * w * .68, cy: y + h * .82, r: 6, fill: "#fff", stroke: INK, "stroke-width": 4 });
+  const t = el("text", { class: "small", x, y: y - (lines.length - 1) * size * .55 + size * .3, "text-anchor": "middle", "font-size": size });
+  lines.forEach((ln, i) => el("tspan", { x, dy: i ? size * 1.1 : 0 }, t, ln));
+}
+function speech(x, y, w, h, lines, size = 28, tailX = -1) {
+  const d = `M${x - w / 2 + 20},${y - h / 2} H${x + w / 2 - 20} Q${x + w / 2},${y - h / 2} ${x + w / 2},${y - h / 2 + 20} V${y + h / 2 - 20}
+    Q${x + w / 2},${y + h / 2} ${x + w / 2 - 20},${y + h / 2} H${x + tailX * w * .1 + 20} L${x + tailX * w * .42},${y + h / 2 + 34}
+    L${x + tailX * w * .2},${y + h / 2} H${x - w / 2 + 20} Q${x - w / 2},${y + h / 2} ${x - w / 2},${y + h / 2 - 20} V${y - h / 2 + 20} Q${x - w / 2},${y - h / 2} ${x - w / 2 + 20},${y - h / 2} Z`;
+  el("path", { d, fill: "#fff", stroke: INK, "stroke-width": 5, "stroke-linejoin": "round" });
+  const t = el("text", { class: "small", x, y: y - (lines.length - 1) * size * .55 + size * .35, "text-anchor": "middle", "font-size": size });
+  lines.forEach((ln, i) => el("tspan", { x, dy: i ? size * 1.1 : 0 }, t, ln));
+}
+function phone(x, y) {
+  el("rect", { x: x - 42, y: y - 72, width: 84, height: 144, rx: 14, fill: "#455A64", stroke: INK, "stroke-width": 6 });
+  el("rect", { x: x - 32, y: y - 58, width: 64, height: 106, rx: 4, fill: "#B3E5FC", stroke: INK, "stroke-width": 3 });
+  el("circle", { cx: x, cy: y + 60, r: 6, fill: "#B0BEC5" });
+  el("text", { class: "small", x, y: y - 8, "text-anchor": "middle", "font-size": 30, "font-weight": "bold" }, undefined, "15");
+  el("text", { class: "small", x, y: y + 22, "text-anchor": "middle", "font-size": 22 }, undefined, "MIN");
+}
+function robot(x, y) {
+  el("line", { x1: x, y1: y - 60, x2: x, y2: y - 82, stroke: INK, "stroke-width": 5 });
+  el("circle", { cx: x, cy: y - 86, r: 8, fill: "#E53935", stroke: INK, "stroke-width": 4 });
+  el("rect", { x: x - 50, y: y - 60, width: 100, height: 84, rx: 14, fill: "#CFD8DC", stroke: INK, "stroke-width": 6 });
+  el("circle", { cx: x - 20, cy: y - 26, r: 11, fill: "#fff", stroke: INK, "stroke-width": 4 });
+  el("circle", { cx: x + 20, cy: y - 26, r: 11, fill: "#fff", stroke: INK, "stroke-width": 4 });
+  el("rect", { x: x - 22, y: y, width: 44, height: 10, rx: 3, fill: INK });
+  el("rect", { x: x - 60, y: y - 34, width: 10, height: 26, rx: 4, fill: "#90A4AE", stroke: INK, "stroke-width": 3 });
+  el("rect", { x: x + 50, y: y - 34, width: 10, height: 26, rx: 4, fill: "#90A4AE", stroke: INK, "stroke-width": 3 });
+}
+function bucket(x, y, fill) {
+  el("path", { d: `M${x - 48},${y - 50} Q${x},${y - 118} ${x + 48},${y - 50}`, fill: "none", stroke: INK, "stroke-width": 5 });
+  el("path", { d: `M${x - 58},${y - 50} L${x + 58},${y - 50} L${x + 44},${y + 52} L${x - 44},${y + 52} Z`, fill, stroke: INK, "stroke-width": 6, "stroke-linejoin": "round" });
+  el("ellipse", { cx: x, cy: y - 50, rx: 58, ry: 12, fill: "#fff", stroke: INK, "stroke-width": 5 });
+}
+function moneybag(x, y) {
+  el("path", { d: `M${x - 18},${y - 52} L${x + 18},${y - 52} L${x + 10},${y - 36} C${x + 62},${y - 18} ${x + 60},${y + 48} ${x},${y + 48} C${x - 60},${y + 48} ${x - 62},${y - 18} ${x - 10},${y - 36} Z`,
+    fill: "#C8A165", stroke: INK, "stroke-width": 6, "stroke-linejoin": "round" });
+  el("path", { d: `M${x - 22},${y - 38} L${x + 22},${y - 38}`, stroke: INK, "stroke-width": 5 });
+  el("text", { x, y: y + 30, "text-anchor": "middle", "font-family": "Marker", "font-size": 46, fill: "#2E7D32" }, undefined, "$");
+}
+function mapIcon(x, y) {
+  const pts = [[-90, -50], [-30, -70], [30, -50], [90, -70], [90, 50], [30, 70], [-30, 50], [-90, 70]];
+  el("path", { d: "M" + pts.map(([a, b]) => `${x + a},${y + b}`).join(" L") + "Z", fill: "#FFF3C4", stroke: INK, "stroke-width": 6, "stroke-linejoin": "round" });
+  el("path", { d: `M${x - 30},${y - 70} L${x - 30},${y + 50} M${x + 30},${y - 50} L${x + 30},${y + 70}`, stroke: INK, "stroke-width": 4 });
+  el("path", { d: `M${x - 70},${y + 40} C${x - 40},${y - 10} ${x - 10},${y + 30} ${x + 20},${y - 10} S${x + 50},${y - 30} ${x + 62},${y - 38}`,
+    fill: "none", stroke: "#E53935", "stroke-width": 5, "stroke-dasharray": "10 9", "stroke-linecap": "round" });
+  for (const [a, b] of [[-70, 40], [-12, 12]]) el("circle", { cx: x + a, cy: y + b, r: 8, fill: "#1E88E5", stroke: INK, "stroke-width": 3 });
+  cross(x + 66, y - 42, .45);
+}
+function chat(x, y) {
+  speech(x, y, 220, 110, ["Hi! It's me,", "not a bot 👋".replace(" 👋", "!")], 28, 1);
+}
+function hearts(x, y) {
+  el("path", { d: `M${x},${y + 18} C${x - 40},${y - 10} ${x - 22},${y - 40} ${x},${y - 18} C${x + 22},${y - 40} ${x + 40},${y - 10} ${x},${y + 18} Z`, fill: "#E8336D", stroke: INK, "stroke-width": 4 });
+}
+function sweat(x, y) { // little "effort" face
+  smiley(x, y, 32, "#FFE45C", 0.4);
+  el("path", { d: `M${x + 36},${y - 30} q8,14 0,20 q-8,-6 0,-20 Z`, fill: "#4FC3F7", stroke: INK, "stroke-width": 3 });
+}
+
+
+// palette (layouts may use these)
+const ORANGE = "#F5A623", PINK = "#E8336D", CYAN = "#29B6E8", GREEN = "#43B649", BLUE = "#1565C0", PURPLE = "#8E44AD", YELLOW = "#F7EC3B";
+let CREDIT = "© The Content Revenue Lab · Skool Community";   // a layout may override
+
+// ---------- load the layout, then fit ----------
+function fit() {
+  // even padding around the drawing; credit sits inside the bottom margin
+  const svg = $("m"), PAD = 80, W = 2000, H = 1400, CR = CREDIT ? 40 : 0;
+  const b = svg.getBBox();
+  let w = b.width + 2 * PAD, h = b.height + 2 * PAD + CR;
+  if (w / h > W / H) h = w * H / W; else w = h * W / H;
+  const x = b.x + b.width / 2 - w / 2, y = b.y + (b.height + CR) / 2 - h / 2;
+  svg.setAttribute("viewBox", `${x} ${y} ${w} ${h}`);
+  if (CREDIT) el("text", { class: "credit", x: b.x + b.width, y: y + h - PAD * 0.55, "text-anchor": "end",
+     "font-family": "Hand", "font-size": 26, fill: "#444" }, $("leaves"), CREDIT);
+  window.FIT = { x, y, w, h };
+}
+const mapFile = new URLSearchParams(location.search).get("map");
+if (!mapFile) document.body.insertAdjacentHTML("afterbegin", "<p>open engine.html?map=maps/&lt;name&gt;.js</p>");
+else {
+  const s = document.createElement("script"); s.src = mapFile;
+  s.onload = () => document.fonts.ready.then(fit);
+  s.onerror = () => { window.FIT = { error: "could not load " + mapFile }; };
+  document.body.appendChild(s);
+}
+</script>
+</body></html>
