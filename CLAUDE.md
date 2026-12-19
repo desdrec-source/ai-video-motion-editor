@@ -23,6 +23,14 @@ The pipeline order is: **cut → visuals → voice → SFX → packaging → upl
 taste). `remotion/src/brand.ts` + `fonts.ts` are the same contract as code — **`/brand-setup` owns all
 three together; they drift silently if you hand-edit one.**
 
+## How Des wants new tools delivered (standing preference)
+
+When Des asks for something reusable (a skill, a generator, a template), deliver it as **one
+downloadable Claude skill zip** (`<name>.zip` holding `<name>/SKILL.md` plus everything it needs,
+fonts included) that he uploads to Claude himself. No repo setup, no terminal commands, no
+`npm install`/`pip install`, no branches to pull. The skill itself must do the work and hand back a
+finished file (e.g. an HTML page with a Download button). Test the zip end to end before sending it.
+
 ## Layout
 
 ```
